@@ -125,6 +125,7 @@ Only real entries. Never invent one.
 | 2026-12-28 | Claude Code (Claude Opus 5.5) | Test helper with a static field named `Menu`, the same name as the `Menu` type. | Did not compile (CS0229, ambiguous reference). Renamed to `TheMenu`. |
 | 2026-12-28 | Claude Code (Claude Opus 5.5) | `dotnet add package` without a version, which picked the 11.x packages (for .NET 11). | `Microsoft.AspNetCore.Mvc.Testing` 11.x would not restore on net10.0 (NU1202). Pinned both packages to 10.0.16. |
 | 2026-12-28 | Claude Code (Claude Opus 5.5) | Race tests that lined up 400 requests with a blocking `Barrier` inside `Task.Run`. | The test run hung past two minutes: every racer blocked a thread-pool thread, so the pool starved. Replaced with an async start gate (`StartGate`). |
+| 2026-12-28 | Claude Code (Claude Opus 5.5) | Step 2 summary that split the 107 tests as 65 pricing and 42 service. | Wrong split; the total was right. Paul questioned 66 versus 65. `dotnet test --list-tests` shows 66 pricing and 41 service, and `git diff --stat` shows step 2 changed no pricing code or pricing tests. |
 
 ### Verified by Paul himself
 
