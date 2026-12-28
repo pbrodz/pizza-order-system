@@ -44,6 +44,9 @@ public sealed class BuilderSession(Menu menu, OrderServiceClient client)
             case "tip": SetTip(rest, output); break;
             case "promo": Promo(rest, output); break;
             case "submit": await SubmitAsync(output); break;
+            case "status": await StatusAsync(output); break;
+            case "update": await UpdateAsync(output); break;
+            case "cancel": await CancelAsync(output); break;
             case "describe":
                 output.Append(OrderDescriber.Describe(menu, Draft));
                 showBreakdown = false; // the description already ends with the breakdown
@@ -277,6 +280,109 @@ public sealed class BuilderSession(Menu menu, OrderServiceClient client)
             ReportError(call, output);
         }
     }
+
+    /// <summary>GET the submitted order and refresh the status and version the builder knows.</summary>
+    private async Task StatusAsync(StringBuilder output)
+    {
+        if (RequireSubmitted(output) is not { } submitted)
+            return;
+        var call = await client.GetAsync(submitted.Id);
+        if (!call.GotResponse)
+        {
+            NoAnswer(call, output);
+            return;
+        }
+        if (call.Succeeded && call.Order is { } order)
+        {
+            Submitted = submitted with { Status = order.Status, Version = order.Version };
+            output.AppendLine($"Order {order.Id} is {order.Status} (version {order.Version}). Service total: {Money.Format(order.Price.TotalCents)}");
+        }
+        else
+        {
+            ReportError(call, output);
+        }
+    }
+
+    /// <summary>
+    /// PUT the current draft as a full replacement, with the version from the last response in
+    /// If-Match. The service allows it only while Not Started and only at that version.
+    /// </summary>
+    private async Task UpdateAsync(StringBuilder output)
+    {
+        if (RequireSubmitted(output) is not { } submitted)
+            return;
+        var errors = OrderRules.ValidateForSubmit(menu, Draft);
+        if (errors.Count > 0)
+        {
+            foreach (string error in errors)
+                output.AppendLine($"  ! {error}");
+            return;
+        }
+
+        var sent = Draft;
+        var call = await client.UpdateAsync(submitted.Id, sent, submitted.Version);
+        if (!call.GotResponse)
+        {
+            NoAnswer(call, output);
+            return;
+        }
+        if (call.Succeeded && call.Order is { } order)
+        {
+            Submitted = submitted with { Status = order.Status, Version = order.Version };
+            // The service also answers 200 when the order already holds exactly this draft (a
+            // retried or repeated update), whatever its status. Say "Updated" only for a fresh change.
+            bool freshChange = order.Status == "NotStarted" && order.Version == submitted.Version + 1;
+            output.AppendLine(freshChange
+                ? $"Updated. Order {order.Id} is {order.Status} (version {order.Version})."
+                : $"The order already matches this draft; nothing changed. Order {order.Id} is {order.Status} (version {order.Version}).");
+            ReportServiceTotal(sent, order, output);
+            return;
+        }
+
+        ReportError(call, output);
+        Remember(call);
+        if (call.Error?.CurrentStatus == "NotStarted")
+            output.AppendLine("    Run status to load the current version, then update again.");
+    }
+
+    /// <summary>DELETE: cancel, which the service allows only while the order is Not Started.</summary>
+    private async Task CancelAsync(StringBuilder output)
+    {
+        if (RequireSubmitted(output) is not { } submitted)
+            return;
+        var call = await client.CancelAsync(submitted.Id);
+        if (!call.GotResponse)
+        {
+            NoAnswer(call, output);
+            return;
+        }
+        if (call.Succeeded && call.Order is { } order)
+        {
+            Submitted = submitted with { Status = order.Status, Version = order.Version };
+            output.AppendLine($"Cancelled. Order {order.Id} will not be made.");
+            return;
+        }
+
+        ReportError(call, output);
+        Remember(call);
+    }
+
+    private SubmittedOrder? RequireSubmitted(StringBuilder output)
+    {
+        if (Submitted is null)
+            output.AppendLine("  ! Nothing submitted yet. Use submit first.");
+        return Submitted;
+    }
+
+    /// <summary>A refusal carries the order's current status; keep it so the builder is not stale.</summary>
+    private void Remember(ServiceCall call)
+    {
+        if (Submitted is { } submitted && call.Error?.CurrentStatus is { } status)
+            Submitted = submitted with { Status = status };
+    }
+
+    private static void NoAnswer(ServiceCall call, StringBuilder output) =>
+        output.AppendLine($"  ! No answer from the service after {call.Attempts} attempts ({call.LastFailure}). Try again.");
 
     /// <summary>Shows the total the service will charge and flags any difference from the local total.</summary>
     private void ReportServiceTotal(OrderDraft sent, ServiceOrder order, StringBuilder output)
