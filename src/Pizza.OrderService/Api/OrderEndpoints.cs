@@ -12,6 +12,7 @@ public static class OrderEndpoints
     public static void MapOrderEndpoints(this WebApplication app)
     {
         app.MapPost("/orders", SubmitAsync);
+        app.MapGet("/orders/{id}", GetAsync);
     }
 
     /// <summary>
@@ -50,6 +51,14 @@ public static class OrderEndpoints
 
         return WithETag(http, result.Order, Results.Ok(OrderMapper.ToResponse(result.Order)));
     }
+
+    /// <summary>GET /orders/{id}: status, contents, total and version (also sent as the ETag).</summary>
+    private static async Task<IResult> GetAsync(HttpRequest http, string id, OrderStore store) =>
+        await store.GetAsync(id) is { } order
+            ? WithETag(http, order, Results.Ok(OrderMapper.ToResponse(order)))
+            : NotFound(id);
+
+    private static IResult NotFound(string id) => Results.NotFound(new ApiError($"No order with ID '{id}'."));
 
     private static IResult WithETag(HttpRequest http, OrderRecord order, IResult result)
     {

@@ -91,6 +91,15 @@ public sealed class OrderStore
         return new InsertResult(InsertOutcome.Existing, existing);
     }
 
+    public async Task<OrderRecord?> GetAsync(string id)
+    {
+        await using var connection = await OpenAsync();
+        await using var select = connection.CreateCommand();
+        select.CommandText = $"SELECT {Columns} FROM orders WHERE id = @id;";
+        select.Parameters.AddWithValue("@id", id);
+        return await ReadSingleAsync(select);
+    }
+
     private SqliteConnection Open()
     {
         var connection = new SqliteConnection(_connectionString);
