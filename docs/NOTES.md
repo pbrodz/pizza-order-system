@@ -117,6 +117,9 @@ Only real entries. Never invent one.
 | Behavior or invariant | How Paul verified it |
 | --- | --- |
 |  |  |
+| Half-up rounding in `Money.ApplyRate` (experiment 1: truncation) | I commented out the half-up adjustment so the function truncates, then ran `dotnet test`: 11 of 66 failed. Eight were the targeted rounding tests (five ApplyRate cases including a negative one, plus tax, discount and tip at an exact half cent). Two were golden totals (the ILOVEPIZZA cases), and one was the same-code-twice promo test. Three of my five golden totals still passed with rounding broken, because their fractions round down either way. Restored with `git restore` and confirmed 66 of 66 green. |
+| Half-up rounding in `Money.ApplyRate` (experiment 2: `>=` to `>`) | I changed `>=` to `>` in the same if. 7 of 66 failed, all exact-half-cent tests in RoundingTests. None of the golden totals caught it, since no golden order lands exactly on a half cent. Restored with `git restore` and confirmed 66 of 66 green. |
+| No floating point, promos as data, SAVE5 threshold, tip cap | I checked by search that no floating-point types are used, that promo codes appear only in DefaultMenu.cs, that SAVE5 uses a strict > with tests at 2000 and 2001 cents, and that the $100.00 tip cap is refused at $100.01. |
 
 ## Cut list
 
