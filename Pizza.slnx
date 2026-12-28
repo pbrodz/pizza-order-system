@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Pizza.Pricing/Pizza.Pricing.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Pizza.Tests/Pizza.Tests.csproj" />
+  </Folder>
+</Solution>
