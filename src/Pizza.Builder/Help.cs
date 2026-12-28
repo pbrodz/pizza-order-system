@@ -15,6 +15,7 @@ public static class Help
         text.AppendLine("  tip <dollars> | tip <percent>%           tip 5.00   tip 15%");
         text.AppendLine("  promo <code> | promo remove <code>       promo ILOVEPIZZA");
         text.AppendLine("  describe                                 show the order and its total");
+        text.AppendLine("  submit                                   send the order to the restaurant");
         text.AppendLine("  help, quit");
         text.AppendLine();
         text.AppendLine("Sizes:    " + string.Join(", ", menu.Sizes.Select(s => $"{s.Name} {Money.Format(s.BasePriceCents)}")));

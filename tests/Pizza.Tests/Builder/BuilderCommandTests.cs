@@ -5,7 +5,7 @@ namespace Pizza.Tests.Builder;
 
 public class BuilderCommandTests
 {
-    private readonly BuilderSession _session = new(Menu.Default);
+    private readonly BuilderSession _session = new(Menu.Default, new OrderServiceClient(new HttpClient(), RetryPolicy.Default));
 
     private Task<string> Run(string command) => _session.ExecuteAsync(command);
 

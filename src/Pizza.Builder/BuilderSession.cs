@@ -10,13 +10,19 @@ namespace Pizza.Builder;
 /// the rule's message is shown. After every command the total is recalculated with the shared
 /// <see cref="PriceCalculator"/>, the same function the service uses.
 /// </summary>
-public sealed class BuilderSession(Menu menu)
+public sealed class BuilderSession(Menu menu, OrderServiceClient client)
 {
     private List<OrderLine> _lines = [];
     private List<string> _promoCodes = [];
     private Tip _tip = Tip.None;
 
     public OrderDraft Draft => new(_lines.ToList(), _promoCodes.ToList(), _tip);
+
+    /// <summary>A submission that has not had a response yet: its key and the exact order sent.</summary>
+    public PendingSubmission? Pending { get; private set; }
+
+    /// <summary>The order the service accepted, as of its last response.</summary>
+    public SubmittedOrder? Submitted { get; private set; }
 
     public async Task<string> ExecuteAsync(string input)
     {
@@ -37,6 +43,7 @@ public sealed class BuilderSession(Menu menu)
             case "modify": Modify(rest, output); break;
             case "tip": SetTip(rest, output); break;
             case "promo": Promo(rest, output); break;
+            case "submit": await SubmitAsync(output); break;
             case "describe":
                 output.Append(OrderDescriber.Describe(menu, Draft));
                 showBreakdown = false; // the description already ends with the breakdown
@@ -46,7 +53,6 @@ public sealed class BuilderSession(Menu menu)
                 break;
         }
 
-        await Task.CompletedTask;
         if (showBreakdown)
             output.Append(Breakdown());
         return output.ToString();
@@ -206,6 +212,92 @@ public sealed class BuilderSession(Menu menu)
     private static string LineText(OrderLine line) =>
         $"{line.Quantity} x {line.Size}" + (line.Toppings.Count == 0 ? "" : ", " + string.Join(", ", line.Toppings.Order(StringComparer.Ordinal)));
 
+    // ---- Talking to the service ----------------------------------------------------------
+
+    /// <summary>
+    /// Creates the Idempotency-Key once, when a submission starts, and keeps it until a definitive
+    /// response (2xx or 4xx) arrives. The client retries a timeout with the same key. If every
+    /// attempt gets no answer, or the service answers with a 5xx, the key and the order snapshot
+    /// stay pending, and the next submit resends exactly that, so an order that did reach the
+    /// service is never placed twice.
+    /// </summary>
+    private async Task SubmitAsync(StringBuilder output)
+    {
+        if (Submitted is { } existing && existing.Status != "Cancelled")
+        {
+            output.AppendLine($"  ! Already submitted as order {existing.Id}. Use update to change it or cancel to cancel it.");
+            return;
+        }
+
+        if (Pending is null)
+        {
+            var errors = OrderRules.ValidateForSubmit(menu, Draft);
+            if (errors.Count > 0)
+            {
+                foreach (string error in errors)
+                    output.AppendLine($"  ! {error}");
+                return;
+            }
+            Pending = new PendingSubmission(Guid.NewGuid().ToString(), Draft);
+        }
+        else
+        {
+            output.AppendLine("Retrying your earlier submission with the same key, because it got no answer and may have gone through.");
+            if (!SameOrder(Pending.Order, Draft))
+                output.AppendLine("Your edits since then are not included. Once it is confirmed, use update to send them.");
+        }
+
+        var call = await client.SubmitAsync(Pending.Order, Pending.Key);
+        if (!call.GotResponse)
+        {
+            output.AppendLine($"  ! No answer from the service after {call.Attempts} attempts ({call.LastFailure}).");
+            output.AppendLine("    The order may or may not have been placed. Run submit again to retry safely with the same key.");
+            return;
+        }
+
+        if ((int)call.StatusCode! >= 500)
+        {
+            // A response, so no automatic retry, but a server error does not say whether the
+            // order was saved. Keep the key so the next submit cannot create a second order.
+            output.AppendLine($"  ! The service had an error ({(int)call.StatusCode} {call.StatusCode}). The order may or may not have been placed.");
+            output.AppendLine("    Run submit again to retry safely with the same key.");
+            return;
+        }
+
+        var sent = Pending.Order;
+        Pending = null; // a definitive answer (2xx or 4xx): this submission is settled
+        if (call.Succeeded && call.Order is { } order)
+        {
+            Submitted = new SubmittedOrder(order.Id, order.Status, order.Version);
+            output.AppendLine($"Submitted. Order {order.Id} is {order.Status} (version {order.Version}).");
+            ReportServiceTotal(sent, order, output);
+        }
+        else
+        {
+            ReportError(call, output);
+        }
+    }
+
+    /// <summary>Shows the total the service will charge and flags any difference from the local total.</summary>
+    private void ReportServiceTotal(OrderDraft sent, ServiceOrder order, StringBuilder output)
+    {
+        long local = PriceCalculator.Calculate(menu, sent).TotalCents;
+        output.AppendLine($"Service total: {Money.Format(order.Price.TotalCents)}");
+        if (order.Price.TotalCents != local)
+            output.AppendLine($"  ! MISMATCH: the service total {Money.Format(order.Price.TotalCents)} differs from the local total {Money.Format(local)}. The service total is what you will be charged.");
+    }
+
+    private static void ReportError(ServiceCall call, StringBuilder output)
+    {
+        output.AppendLine($"  ! The service refused the request ({(int)call.StatusCode!} {call.StatusCode}): {call.Error?.Message}");
+        foreach (string error in call.Error?.Errors ?? [])
+            output.AppendLine($"    {error}");
+    }
+
+    private static bool SameOrder(OrderDraft a, OrderDraft b) =>
+        System.Text.Json.JsonSerializer.Serialize(OrderServiceClient.Body(a)) ==
+        System.Text.Json.JsonSerializer.Serialize(OrderServiceClient.Body(b));
+
     // ---- Display -------------------------------------------------------------------------
 
     public string Breakdown()
@@ -225,3 +317,7 @@ public sealed class BuilderSession(Menu menu)
 
     private static string Row(string label, long cents) => $"  {label,-9}{Money.Format(cents),10}";
 }
+
+public sealed record PendingSubmission(string Key, OrderDraft Order);
+
+public sealed record SubmittedOrder(string Id, string Status, long Version);
