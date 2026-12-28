@@ -15,6 +15,7 @@ public static class OrderEndpoints
         app.MapGet("/orders/{id}", GetAsync);
         app.MapPut("/orders/{id}", UpdateAsync);
         app.MapDelete("/orders/{id}", CancelAsync);
+        app.MapPost("/kitchen/orders/{id}/advance", AdvanceAsync);
     }
 
     /// <summary>
@@ -121,6 +122,24 @@ public static class OrderEndpoints
             return WithETag(http, current, Results.Ok(OrderMapper.ToResponse(current)));
         return Results.Conflict(new ApiError(
             $"The order can't be cancelled because it is {current.Status}.", CurrentStatus: current.Status, CurrentVersion: current.Version));
+    }
+
+    /// <summary>
+    /// POST /kitchen/orders/{id}/advance: the simulated kitchen moves the order one step.
+    /// A Cancelled order is skipped (409), as is one already Delivered.
+    /// </summary>
+    private static async Task<IResult> AdvanceAsync(HttpRequest http, string id, OrderStore store)
+    {
+        if (await store.TryAdvanceAsync(id) is { } advanced)
+            return WithETag(http, advanced, Results.Ok(OrderMapper.ToResponse(advanced)));
+
+        var current = await store.GetAsync(id);
+        if (current is null)
+            return NotFound(id);
+        string reason = current.Status == OrderStatus.Cancelled
+            ? "The order was cancelled, so the kitchen skipped it."
+            : $"The order is already {current.Status}; there is no next step.";
+        return Results.Conflict(new ApiError(reason, CurrentStatus: current.Status, CurrentVersion: current.Version));
     }
 
     private static IResult NotFound(string id) => Results.NotFound(new ApiError($"No order with ID '{id}'."));

@@ -84,13 +84,11 @@ public class SubmitTests(ServiceFactory factory) : IClassFixture<ServiceFactory>
     {
         string key = OrderApi.NewKey();
         const int attempts = 25;
-        using var start = new Barrier(attempts);
-
-        var responses = await Task.WhenAll(Enumerable.Range(0, attempts).Select(_ => Task.Run(async () =>
-        {
-            start.SignalAndWait();
-            return await _client.SubmitAsync(OrderApi.LargePepperoniBacon(), key);
-        })));
+        var gate = new StartGate();
+        var pending = Enumerable.Range(0, attempts)
+            .Select(_ => gate.Queue(() => _client.SubmitAsync(OrderApi.LargePepperoniBacon(), key))).ToList();
+        gate.Open();
+        var responses = await Task.WhenAll(pending);
 
         Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
         Assert.Equal(attempts - 1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));

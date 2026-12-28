@@ -59,13 +59,11 @@ public class UpdateAndCancelTests(ServiceFactory factory) : IClassFixture<Servic
     {
         var created = await _client.CreateAsync();
         const int attempts = 20;
-        using var start = new Barrier(attempts);
-
-        var responses = await Task.WhenAll(Enumerable.Range(1, attempts).Select(quantity => Task.Run(async () =>
-        {
-            start.SignalAndWait();
-            return await _client.UpdateAsync(created.Id, OrderApi.LargePepperoniBacon(quantity), "\"1\"");
-        })));
+        var gate = new StartGate();
+        var pending = Enumerable.Range(1, attempts)
+            .Select(quantity => gate.Queue(() => _client.UpdateAsync(created.Id, OrderApi.LargePepperoniBacon(quantity), "\"1\""))).ToList();
+        gate.Open();
+        var responses = await Task.WhenAll(pending);
 
         Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
         Assert.Equal(attempts - 1, responses.Count(r => r.StatusCode == HttpStatusCode.Conflict));

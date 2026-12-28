@@ -146,6 +146,32 @@ public sealed class OrderStore
         return await ReadSingleAsync(cancel);
     }
 
+    /// <summary>
+    /// The simulated kitchen moves an order one step: Not Started, Started, Ready for Pickup,
+    /// Delivered. One statement. Starting requires Not Started in the WHERE clause, the same
+    /// condition cancel uses, so of a racing cancel and start exactly one changes the row.
+    /// A Cancelled or Delivered order matches nothing and is skipped. Returns null when skipped.
+    /// </summary>
+    public async Task<OrderRecord?> TryAdvanceAsync(string id)
+    {
+        await using var connection = await OpenAsync();
+        await using var advance = connection.CreateCommand();
+        advance.CommandText = $"""
+            UPDATE orders
+            SET status = CASE status
+                    WHEN 'NotStarted'     THEN 'Started'
+                    WHEN 'Started'        THEN 'ReadyForPickup'
+                    WHEN 'ReadyForPickup' THEN 'Delivered'
+                END,
+                version = version + 1, updated_at = @now
+            WHERE id = @id AND status IN ('NotStarted', 'Started', 'ReadyForPickup')
+            RETURNING {Columns};
+            """;
+        advance.Parameters.AddWithValue("@id", id);
+        advance.Parameters.AddWithValue("@now", Now());
+        return await ReadSingleAsync(advance);
+    }
+
     private SqliteConnection Open()
     {
         var connection = new SqliteConnection(_connectionString);

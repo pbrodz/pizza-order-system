@@ -87,9 +87,29 @@ internal static class OrderApi
     public static Task<HttpResponseMessage> CancelAsync(this HttpClient client, string id) =>
         client.DeleteAsync($"/orders/{id}");
 
+    public static Task<HttpResponseMessage> AdvanceAsync(this HttpClient client, string id) =>
+        client.PostAsync($"/kitchen/orders/{id}/advance", content: null);
+
     public static async Task<OrderResponse> ReadOrderAsync(this HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<OrderResponse>(Json.Options))!;
 
     public static async Task<ApiError> ReadErrorAsync(this HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<ApiError>(Json.Options))!;
+}
+
+/// <summary>
+/// Holds queued requests until <see cref="Open"/>, then releases them all at once. Awaiting a
+/// task (rather than blocking on a Barrier) keeps hundreds of racers from starving the thread pool.
+/// </summary>
+internal sealed class StartGate
+{
+    private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task<T> Queue<T>(Func<Task<T>> action) => Task.Run(async () =>
+    {
+        await _gate.Task;
+        return await action();
+    });
+
+    public void Open() => _gate.SetResult();
 }
