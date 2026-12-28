@@ -92,6 +92,18 @@ Every place the spec was ambiguous, and the decision made.
 | Cancel versus kitchen start | Both are a single conditional UPDATE, WHERE the status is still Not Started. The rows-affected count says who won. |
 | Update versus kitchen start | The same conditional update, also requiring the version the customer last saw. A stale version gets a 409. |
 | Guarantee | Whatever the customer is told is true. If a cancel is confirmed, the kitchen never starts that order. If a cancel is refused, the order has started. |
+| Database location | `%LOCALAPPDATA%\PizzaOrderService\orders.db` by default (outside the repo, so outside OneDrive and git). Override with `Database:Path`. `*.db`, `*.db-wal` and `*.db-shm` are git-ignored as a backstop. Tests use a fresh file in the temp folder. |
+| SQLite settings | WAL journal mode and a 5-second `busy_timeout` on every connection, so a second writer waits instead of failing. |
+| One statement per state change | Insert, update, cancel and kitchen advance are each a single SQL statement using `RETURNING`. A returned row means the change won. When nothing returns, a follow-up read only explains the 404 or 409; it never decides. |
+| "Same payload" for a retry | Compared in canonical form: menu spelling, toppings sorted, promo codes normalized and de-duplicated. So `" ilovepizza"` and `"ILOVEPIZZA"` are the same payload. The hash of the original submission is stored separately from the current contents, so a replay after a PUT still matches. |
+| Replay after an update | Returns 200 with the order's current state, not the original submission. |
+| If-Match format | The version, quoted (`"3"`, as in the ETag) or bare (`3`). Missing is 428 Precondition Required. Not a number is 400. |
+| PUT refused | Not Started is checked first: any other status is 409 with that status. A stale version on a Not Started order is 409 with the current version. |
+| Retried cancel | Cancelling an order that is already Cancelled returns 200 with the order again. |
+| Kitchen skip | Advancing a Cancelled order, or one already Delivered, changes nothing and returns 409 with the current status. Every state change, including the kitchen's, bumps the version. |
+| Tip in the API | `{"dollars": 4.50}` or `{"percent": 15}`, as a JSON number or a string. A number's exact source text is parsed, never converted to a double. |
+| Quantity in the API | A JSON whole number. `1.5` or `"2"` is a 422 with the same message the builder shows. |
+| Error bodies | `{"message": ..., "errors": [...], "currentStatus": ..., "currentVersion": ...}`, with the fields that apply. |
 
 ## Design write-up seeds
 
@@ -111,6 +123,8 @@ Only real entries. Never invent one.
 |  |  |  |  |
 | 2026-12-28 | Claude Code (Claude Opus 5.5) | Promo eligibility and discount rules whose only input was the subtotal. | Fixed before any tests: a promo such as "3 or more pizzas" would have needed a calculator change, breaking invariant 7. Rules now receive the subtotal and the whole order. |
 | 2026-12-28 | Claude Code (Claude Opus 5.5) | Test helper with a static field named `Menu`, the same name as the `Menu` type. | Did not compile (CS0229, ambiguous reference). Renamed to `TheMenu`. |
+| 2026-12-28 | Claude Code (Claude Opus 5.5) | `dotnet add package` without a version, which picked the 11.x packages (for .NET 11). | `Microsoft.AspNetCore.Mvc.Testing` 11.x would not restore on net10.0 (NU1202). Pinned both packages to 10.0.16. |
+| 2026-12-28 | Claude Code (Claude Opus 5.5) | Race tests that lined up 400 requests with a blocking `Barrier` inside `Task.Run`. | The test run hung past two minutes: every racer blocked a thread-pool thread, so the pool starved. Replaced with an async start gate (`StartGate`). |
 
 ### Verified by Paul himself
 
@@ -131,3 +145,5 @@ Only real entries. Never invent one.
 | Promo expiry dates and Exclusive flag | Not in the spec. Extension points only. |
 | Real payments, auth, kitchen integration | Excluded by the spec. |
 | Docker | Last priority. Mark here if skipped. |
+| Idempotent PUT | A PUT retried after it succeeded gets 409 (stale version). The client re-reads with GET. An Idempotency-Key on PUT would fix it. |
+| Order list and search | Only GET by ID. |
