@@ -22,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Pizza.Pricing\Pizza.Pricing.csproj" />
     <ProjectReference Include="..\..\src\Pizza.OrderService\Pizza.OrderService.csproj" />
+    <ProjectReference Include="..\..\src\Pizza.Builder\Pizza.Builder.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,24 @@
+using System.Text;
+using Pizza.Pricing;
+
+namespace Pizza.Builder;
+
+public static class Help
+{
+    public static string Text(Menu menu)
+    {
+        var text = new StringBuilder();
+        text.AppendLine("Commands:");
+        text.AppendLine("  add <qty> <size> [topping, ...]          add 2 large pepperoni, extra cheese");
+        text.AppendLine("  remove <line>                            remove 1");
+        text.AppendLine("  modify <line> <qty> <size> [topping, ...] modify 1 1 medium bacon");
+        text.AppendLine("  tip <dollars> | tip <percent>%           tip 5.00   tip 15%");
+        text.AppendLine("  promo <code> | promo remove <code>       promo ILOVEPIZZA");
+        text.AppendLine("  describe                                 show the order and its total");
+        text.AppendLine("  help, quit");
+        text.AppendLine();
+        text.AppendLine("Sizes:    " + string.Join(", ", menu.Sizes.Select(s => $"{s.Name} {Money.Format(s.BasePriceCents)}")));
+        text.AppendLine("Toppings: " + string.Join(", ", menu.Toppings.Select(t => t.Name)));
+        return text.ToString();
+    }
+}
