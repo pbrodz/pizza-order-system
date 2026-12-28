@@ -1,0 +1,15 @@
+# Only global.json and src/ are needed to build the service image.
+**/bin/
+**/obj/
+.git/
+.vs/
+.vscode/
+.idea/
+tests/
+docs/
+*.md
+*.db
+*.db-wal
+*.db-shm
+docker-compose.yml
+**/Dockerfile

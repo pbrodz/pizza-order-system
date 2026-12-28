@@ -1,0 +1,17 @@
+# Runs the order service in a container. The builder stays on the host:
+#   docker compose up --build
+#   dotnet run --project src/Pizza.Builder        (defaults to http://localhost:5203)
+services:
+  order-service:
+    build:
+      context: .
+      dockerfile: src/Pizza.OrderService/Dockerfile
+    ports:
+      - "5203:8080"   # same host port as `dotnet run`, so the builder's default URL works
+    environment:
+      Database__Path: /data/orders.db
+    volumes:
+      - orders-data:/data   # orders.db survives `docker compose down` and rebuilds
+
+volumes:
+  orders-data:
