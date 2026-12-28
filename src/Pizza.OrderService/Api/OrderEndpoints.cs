@@ -63,7 +63,8 @@ public static class OrderEndpoints
 
     /// <summary>
     /// PUT /orders/{id}: full replacement, only while Not Started, and only at the version in
-    /// If-Match. The service re-validates and re-prices the new contents.
+    /// If-Match. The service re-validates and re-prices the new contents. A retried PUT whose
+    /// contents are already stored gets 200 with the current order, unless it is Cancelled.
     /// </summary>
     private static async Task<IResult> UpdateAsync(HttpRequest http, string id, OrderRequest? request, Menu menu, OrderStore store)
     {
@@ -83,19 +84,28 @@ public static class OrderEndpoints
             return Results.UnprocessableEntity(new ApiError("The order is not valid.", errors));
 
         var price = PriceCalculator.Calculate(menu, draft);
+        string body = OrderMapper.Serialize(draft);
         var updated = await store.TryUpdateAsync(
             id,
             expectedVersion,
-            OrderMapper.Serialize(draft),
+            body,
             JsonSerializer.Serialize(PriceResponse.From(price), Json.Options),
             price.TotalCents);
         if (updated is not null)
             return WithETag(http, updated, Results.Ok(OrderMapper.ToResponse(updated)));
 
-        // The update lost. This read only explains why; it decides nothing.
+        // The update lost. This read only explains why; it decides nothing and writes nothing.
         var current = await store.GetAsync(id);
         if (current is null)
             return NotFound(id);
+
+        // A retry of an update that already succeeded: the order already holds exactly what this
+        // request asks for, so answer 200 with the current order (whatever its status) instead of
+        // a misleading 409. A Cancelled order is the exception: the customer must hear that it
+        // was cancelled, even if its last contents match.
+        if (current.Status != OrderStatus.Cancelled && current.BodyJson == body)
+            return WithETag(http, current, Results.Ok(OrderMapper.ToResponse(current)));
+
         if (current.Status != OrderStatus.NotStarted)
             return Results.Conflict(new ApiError(
                 $"The order can't be changed because it is {current.Status}.", CurrentStatus: current.Status, CurrentVersion: current.Version));
