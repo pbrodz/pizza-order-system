@@ -105,6 +105,14 @@ Every place the spec was ambiguous, and the decision made.
 | Tip in the API | `{"dollars": 4.50}` or `{"percent": 15}`, as a JSON number or a string. A number's exact source text is parsed, never converted to a double. |
 | Quantity in the API | A JSON whole number. `1.5` or `"2"` is a 422 with the same message the builder shows. |
 | Error bodies | `{"message": ..., "errors": [...], "currentStatus": ..., "currentVersion": ...}`, with the fields that apply. |
+| Builder commands | `add <qty> <size> [topping, ...]`, `remove <line>`, `modify <line> <qty> <size> [topping, ...]`, `tip <dollars>` or `tip <percent>%`, `promo <code>` or `promo remove <code>`, `describe`, `submit`, `status`, `update`, `cancel`. Toppings are comma-separated because some have spaces (extra cheese). |
+| Builder edits | A change is applied only if the resulting order passes `OrderRules`; otherwise the draft stays as it was and the rule's message is shown. The breakdown is recalculated after every command. |
+| Removing the last pizza with a tip set | The tip resets to $0 with a message, since a tip on an empty order is not allowed. |
+| Builder service settings | `--service-url` or `PIZZA_SERVICE_URL` (default `http://localhost:5203`), `--timeout-seconds` or `PIZZA_TIMEOUT_SECONDS` (default 10). |
+| Builder retries | A request with no response (timeout or connection failure) is retried up to 4 attempts, 0.5 s then doubling, with the same key and body. Any HTTP response ends the retries. |
+| Builder key lifetime | One key per submission, made when submit starts, kept with a snapshot of the order sent until a 2xx or 4xx. After no answer or a 5xx (which does not say whether the order was saved), the next submit resends the same snapshot with the same key; edits made meanwhile are not included and the builder says so. |
+| Builder after submit | Shows the service total and flags any mismatch with the local total; the service total is what is charged. Submit again is refused until the order is cancelled; after a cancel, submit starts a new submission with a new key. |
+| Builder update wording | The service answers 200 when the order already matches the draft. The builder says "Updated" only when the response is Not Started at the next version; otherwise it says nothing changed and shows the status. |
 
 ## Design write-up seeds
 
@@ -127,6 +135,8 @@ Only real entries. Never invent one.
 | 2026-12-28 | Claude Code (Claude Opus 5.5) | `dotnet add package` without a version, which picked the 11.x packages (for .NET 11). | `Microsoft.AspNetCore.Mvc.Testing` 11.x would not restore on net10.0 (NU1202). Pinned both packages to 10.0.16. |
 | 2026-12-28 | Claude Code (Claude Opus 5.5) | Race tests that lined up 400 requests with a blocking `Barrier` inside `Task.Run`. | The test run hung past two minutes: every racer blocked a thread-pool thread, so the pool starved. Replaced with an async start gate (`StartGate`). |
 | 2026-12-28 | Claude Code (Claude Opus 5.5) | Step 2 summary that split the 107 tests as 65 pricing and 42 service. | Wrong split; the total was right. Paul questioned 66 versus 65. `dotnet test --list-tests` shows 66 pricing and 41 service, and `git diff --stat` shows step 2 changed no pricing code or pricing tests. |
+| 2026-12-28 | Claude Code (Claude Opus 5.5) | Builder test expectations with hand-counted column padding, a raw-string literal with too few `$`, and a record comparison holding lists. | Tests failed or did not compile. Rows are now matched by label and amount with a regex; the others were corrected. |
+| 2026-12-28 | Claude Code (Claude Opus 5.5) | Builder `update` that always printed "Updated." on a 200. | The real-service lifecycle test showed the service answering 200 for an unchanged draft after the kitchen started (Paul's PUT-retry rule), so the builder claimed an update that did not happen. It now says "Updated" only for a fresh change. |
 
 ### Verified by Paul himself
 
@@ -150,3 +160,4 @@ Only real entries. Never invent one.
 | Real payments, auth, kitchen integration | Excluded by the spec. |
 | Docker | Last priority. Mark here if skipped. |
 | Order list and search | Only GET by ID. |
+| Builder cannot reload an order | The builder only knows orders submitted in its own session; there is no command to load an order by ID. |
