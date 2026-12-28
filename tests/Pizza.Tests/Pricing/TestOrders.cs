@@ -4,7 +4,7 @@ namespace Pizza.Tests.Pricing;
 
 internal static class TestOrders
 {
-    public static readonly Menu Menu = Pizza.Pricing.Menu.Default;
+    public static readonly Menu TheMenu = Menu.Default;
 
     public static OrderLine Line(int quantity, string size, params string[] toppings) => new(size, quantity, toppings);
 
@@ -14,5 +14,5 @@ internal static class TestOrders
 
     public static OrderDraft WithTip(this OrderDraft draft, Tip tip) => draft with { Tip = tip };
 
-    public static PriceBreakdown Price(this OrderDraft draft) => PriceCalculator.Calculate(Menu, draft);
+    public static PriceBreakdown Price(this OrderDraft draft) => PriceCalculator.Calculate(TheMenu, draft);
 }
