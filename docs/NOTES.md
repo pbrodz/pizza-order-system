@@ -100,6 +100,7 @@ Every place the spec was ambiguous, and the decision made.
 | If-Match format | The version, quoted (`"3"`, as in the ETag) or bare (`3`). Missing is 428 Precondition Required. Not a number is 400. |
 | PUT refused | Not Started is checked first: any other status is 409 with that status. A stale version on a Not Started order is 409 with the current version. |
 | Retried cancel | Cancelling an order that is already Cancelled returns 200 with the order again. |
+| Retried PUT | If the conditional update loses but the stored order already equals the request (canonical form), the PUT returns 200 with the current order, whatever its status, so a retry after a lost response is not a false 409. Exception, Paul's call: a Cancelled order returns 409 even when the contents match, so the customer hears it was cancelled. Different contents still get 409. |
 | Kitchen skip | Advancing a Cancelled order, or one already Delivered, changes nothing and returns 409 with the current status. Every state change, including the kitchen's, bumps the version. |
 | Tip in the API | `{"dollars": 4.50}` or `{"percent": 15}`, as a JSON number or a string. A number's exact source text is parsed, never converted to a double. |
 | Quantity in the API | A JSON whole number. `1.5` or `"2"` is a 422 with the same message the builder shows. |
@@ -147,5 +148,4 @@ Only real entries. Never invent one.
 | Promo expiry dates and Exclusive flag | Not in the spec. Extension points only. |
 | Real payments, auth, kitchen integration | Excluded by the spec. |
 | Docker | Last priority. Mark here if skipped. |
-| Idempotent PUT | A PUT retried after it succeeded gets 409 (stale version). The client re-reads with GET. An Idempotency-Key on PUT would fix it. |
 | Order list and search | Only GET by ID. |
