@@ -1,0 +1,120 @@
+# Running notes
+
+The live record for this exercise. Append as you go; never delete Paul's entries. At the end this becomes the README's Assumptions, Design write-up, AI usage note and cut list.
+
+If this file and CLAUDE.md disagree, this file wins.
+
+## Assumptions
+
+Every place the spec was ambiguous, and the decision made.
+
+### Scenario and lifecycle
+
+| Topic | Decision |
+| --- | --- |
+| Order builder client | A command-line app. The spec allows any client and does not grade visual design. |
+| Payment | None modeled. The spec excludes real payments, so totals are informational and the customer pays at pickup. |
+| Order statuses | Not Started, Started, Ready for Pickup, Delivered, plus a terminal Cancelled (the spec lists none for a cancel). |
+| Change and cancel window | Only while the status is Not Started. |
+| What an update may change | Anything: size, quantity, toppings, tip, promo code. The total recalculates, and no charge or refund happens. |
+| Cancelled status | A cancel sets a terminal Cancelled status and keeps the row, so a retried cancel gets the same answer and the customer can see what happened. |
+
+### Money and pricing
+
+| Topic | Decision |
+| --- | --- |
+| Money | Integer cents. Round half-up only where a fraction can arise: promo discount, tax, percentage tip. |
+| Topping prices | Derived from the base price per size, never stored as constants. Basic: $0.40, $0.56, $0.96. Premium: $0.55, $0.77, $1.32. Every one is whole cents. |
+| Order of calculation | Subtotal, then promo discount, then tax on the discounted amount, then tip. |
+| Tax base | The subtotal after discount. The tip is not taxed. |
+| Percentage tip base | Percent of the bill after discount and tax. Alternatives (before discount, before tax) are named in the README. |
+| Price authority | One shared pricing library. The service recomputes on submit and update and ignores any client total. |
+| What the customer sees | The final total, with discount, tax and tip included, shown as a breakdown (subtotal, discount, tax, tip, total). Tip defaults to $0 and promo to none until set. |
+| Menu | Lives in the shared pricing library as data. No menu endpoint (cut list). |
+| Order description | Generated on request from the order's current state, never stored. Each line shows quantity, size and toppings (sorted alphabetically), followed by the total. |
+
+### Order shape and limits
+
+| Topic | Decision |
+| --- | --- |
+| Empty order | Cannot be submitted. An order needs at least one line item. |
+| Quantity limit | A whole number of at least 1 per line item, and at most 20 pizzas in total across the order. Zero, negative and fractional quantities are rejected with a clear message. |
+| Duplicate toppings | Not allowed on one pizza. Extra cheese is already its own topping. |
+| Topping cap | No separate cap. With no duplicates, a pizza holds at most the menu's 12 toppings. |
+| Pizza base and sauce | Not modeled. The spec prices size plus toppings only. |
+
+### Tip
+
+| Topic | Decision |
+| --- | --- |
+| Modes | Dollars or percent, never both and never neither. Zero is valid. |
+| Caps | Percent: 100% maximum. Dollars: $100.00 maximum, a fixed number so a tip cannot flip between valid and invalid as the order changes. |
+| Rejected with a clear message | A negative tip, a non-number, a percent above 100, dollars above $100.00, more than two decimal places in dollars, and a tip on an empty order. |
+
+### Promo codes
+
+| Topic | Decision |
+| --- | --- |
+| Model | Promos are data. Each declares its code, how it computes a discount, an eligibility condition, and the codes it conflicts with. The engine does not know any promo by name. |
+| SAVE5 threshold | Strictly over $20.00. Exactly $20.00 does not qualify. Tested on the subtotal before any discount. |
+| Conflicts | Checked when a code is entered, by presence, whether or not the discount would apply. Either side declaring the conflict is enough. |
+| Conflict message | For example "SAVE5 can't be combined with ILOVEPIZZA. Remove ILOVEPIZZA first." |
+| Eligibility | Checked on every recalculation. An ineligible code stays on the order and gives a $0 discount plus a message, for example "SAVE5 needs an order over $20.00." |
+| Submitting with an ineligible code | Allowed. The order is accepted with no discount, and the customer sees the true total. |
+| Unknown code | Refused with a clear message. |
+| Same code twice | No-op. |
+| Code format | Case-insensitive, with surrounding whitespace trimmed. |
+| Server-side enforcement | The service re-validates conflicts and eligibility on every submit and update. Conflicting codes get a 422 with the same message. |
+| Expiry dates, Exclusive flag | Not built. Named in the design write-up as extension points. |
+
+### Service and retries
+
+| Topic | Decision |
+| --- | --- |
+| Submit | POST /orders. The service generates the order ID and returns 201 with ID, status, total and version. |
+| Status | GET /orders/{id}. |
+| Update | PUT /orders/{id} with a full replacement body and the version in If-Match. Only while Not Started, otherwise 409 with the current status. |
+| Cancel | DELETE /orders/{id}. Only while Not Started, otherwise 409 with the current status. |
+| Storage | Orders are rows in SQLite with a status column and a version, not messages in a queue. |
+| Kitchen simulation | POST /kitchen/orders/{id}/advance moves the status one step and skips a Cancelled order. No background job library. |
+| Idempotency key | The client creates one key per submission and reuses it on every retry. It travels in an Idempotency-Key header. A key is required on submit. It is a column on the order row with a UNIQUE index. |
+| Replay, same key and payload | Returns the existing order (same order ID) with 200. |
+| Same key, different payload | Rejected with a 422 and a clear message. |
+| Concurrent duplicates | Handled by the unique constraint (insert, and on conflict fetch the existing row), not by check-then-insert. |
+| Cancel versus kitchen start | Both are a single conditional UPDATE, WHERE the status is still Not Started. The rows-affected count says who won. |
+| Update versus kitchen start | The same conditional update, also requiring the version the customer last saw. A stale version gets a 409. |
+| Guarantee | Whatever the customer is told is true. If a cancel is confirmed, the kitchen never starts that order. If a cancel is refused, the order has started. |
+
+## Design write-up seeds
+
+Paul rewrites these in his own words for the README (about one page).
+
+1. **Money and where pricing lives.** Integer cents with half-up rounding at the three places a fraction can appear. One shared pricing library used by the builder and the service. The service is authoritative and recomputes on submit.
+2. **Extensibility.** Sizes, toppings, categories and promos are data. A promo declares its own eligibility condition and conflict set, so a new promo with its own conditions needs no change to the calculator. An Exclusive flag and expiry dates are natural extensions.
+3. **Lifecycle.** Retry after a timeout: one idempotency key per submission, enforced by a unique constraint, replay returns the original order. Cancel at the moment the kitchen starts: one atomic conditional update decides the winner, and the loser learns it lost. Guarantee: what the customer is told is true.
+4. **Cut and next.** See the cut list below.
+
+## AI usage log
+
+Only real entries. Never invent one.
+
+| Date | Tool | What it produced | Rejected or fixed, and why |
+| --- | --- | --- | --- |
+|  |  |  |  |
+
+### Verified by Paul himself
+
+| Behavior or invariant | How Paul verified it |
+| --- | --- |
+|  |  |
+
+## Cut list
+
+| Cut | Why |
+| --- | --- |
+| Menu endpoint | The menu lives in the shared library. Not needed for the exercise. |
+| Idempotency key expiry | Keys are kept for the life of the order. A real service expires them. |
+| Single-database assumption | Atomic updates rely on one database. Multiple writable replicas would need another approach. |
+| Promo expiry dates and Exclusive flag | Not in the spec. Extension points only. |
+| Real payments, auth, kitchen integration | Excluded by the spec. |
+| Docker | Last priority. Mark here if skipped. |
