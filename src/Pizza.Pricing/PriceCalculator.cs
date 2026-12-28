@@ -32,14 +32,15 @@ public static class PriceCalculator
 
         // 2. Promo discount. Eligibility is re-checked on every calculation. An ineligible
         //    code stays on the order, gives $0 and explains why.
+        var context = new PromoContext(subtotal, draft);
         long discount = 0;
         var applied = new List<string>();
         var messages = new List<string>();
         foreach (var promo in draft.PromoCodes.Select(PromoCode.Normalize).Distinct().Select(c => menu.FindPromo(c)!))
         {
-            if (promo.Eligibility.IsEligible(subtotal))
+            if (promo.Eligibility.IsEligible(context))
             {
-                discount += promo.Discount.DiscountCents(subtotal);
+                discount += promo.Discount.DiscountCents(context);
                 applied.Add(promo.Code);
             }
             else

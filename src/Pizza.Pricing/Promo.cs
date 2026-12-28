@@ -18,27 +18,32 @@ public sealed record Promo(
     public string IneligibleMessage => $"{Code} needs {Eligibility.Requirement}.";
 }
 
+/// <summary>
+/// What a promo rule can see: the subtotal before any discount, and the whole order, so a
+/// new rule (for example "3 or more pizzas") needs no change to the calculator.
+/// </summary>
+public sealed record PromoContext(long SubtotalCents, OrderDraft Order);
+
 public interface IDiscountRule
 {
-    /// <summary>Discount in cents, given the subtotal before any discount.</summary>
-    long DiscountCents(long subtotalCents);
+    long DiscountCents(PromoContext context);
 }
 
 /// <summary>A percentage off the pre-tax subtotal, rounded half-up.</summary>
 public sealed record PercentOff(int BasisPoints) : IDiscountRule
 {
-    public long DiscountCents(long subtotalCents) => Money.ApplyRate(subtotalCents, BasisPoints);
+    public long DiscountCents(PromoContext context) => Money.ApplyRate(context.SubtotalCents, BasisPoints);
 }
 
 /// <summary>A fixed amount off, never more than the subtotal.</summary>
 public sealed record AmountOff(long Cents) : IDiscountRule
 {
-    public long DiscountCents(long subtotalCents) => Math.Min(Cents, subtotalCents);
+    public long DiscountCents(PromoContext context) => Math.Min(Cents, context.SubtotalCents);
 }
 
 public interface IEligibilityRule
 {
-    bool IsEligible(long subtotalCents);
+    bool IsEligible(PromoContext context);
 
     /// <summary>Completes the sentence "CODE needs ...".</summary>
     string Requirement { get; }
@@ -46,14 +51,14 @@ public interface IEligibilityRule
 
 public sealed record AlwaysEligible : IEligibilityRule
 {
-    public bool IsEligible(long subtotalCents) => true;
+    public bool IsEligible(PromoContext context) => true;
     public string Requirement => "nothing";
 }
 
 /// <summary>Strictly over the threshold, tested on the subtotal before any discount.</summary>
 public sealed record SubtotalOver(long Cents) : IEligibilityRule
 {
-    public bool IsEligible(long subtotalCents) => subtotalCents > Cents;
+    public bool IsEligible(PromoContext context) => context.SubtotalCents > Cents;
     public string Requirement => $"an order over {Money.Format(Cents)}";
 }
 
