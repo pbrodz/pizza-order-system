@@ -100,6 +100,52 @@ public sealed class OrderStore
         return await ReadSingleAsync(select);
     }
 
+    /// <summary>
+    /// Replaces the order only if it is still Not Started and still at the version the
+    /// customer last saw. One statement: the WHERE clause is the check, so nothing can slip
+    /// in between a read and a write. Returns null when the update lost; the caller then
+    /// reads the row only to explain why.
+    /// </summary>
+    public async Task<OrderRecord?> TryUpdateAsync(string id, long expectedVersion, string bodyJson, string priceJson, long totalCents)
+    {
+        await using var connection = await OpenAsync();
+        await using var update = connection.CreateCommand();
+        update.CommandText = $"""
+            UPDATE orders
+            SET body_json = @body, price_json = @price, total_cents = @total,
+                version = version + 1, updated_at = @now
+            WHERE id = @id AND status = 'NotStarted' AND version = @version
+            RETURNING {Columns};
+            """;
+        update.Parameters.AddWithValue("@id", id);
+        update.Parameters.AddWithValue("@version", expectedVersion);
+        update.Parameters.AddWithValue("@body", bodyJson);
+        update.Parameters.AddWithValue("@price", priceJson);
+        update.Parameters.AddWithValue("@total", totalCents);
+        update.Parameters.AddWithValue("@now", Now());
+        return await ReadSingleAsync(update);
+    }
+
+    /// <summary>
+    /// Cancels only if the order is still Not Started, in one statement. If this returns a row,
+    /// the kitchen can never start the order, because its own update requires Not Started too.
+    /// The row is kept with the terminal status Cancelled.
+    /// </summary>
+    public async Task<OrderRecord?> TryCancelAsync(string id)
+    {
+        await using var connection = await OpenAsync();
+        await using var cancel = connection.CreateCommand();
+        cancel.CommandText = $"""
+            UPDATE orders
+            SET status = 'Cancelled', version = version + 1, updated_at = @now
+            WHERE id = @id AND status = 'NotStarted'
+            RETURNING {Columns};
+            """;
+        cancel.Parameters.AddWithValue("@id", id);
+        cancel.Parameters.AddWithValue("@now", Now());
+        return await ReadSingleAsync(cancel);
+    }
+
     private SqliteConnection Open()
     {
         var connection = new SqliteConnection(_connectionString);

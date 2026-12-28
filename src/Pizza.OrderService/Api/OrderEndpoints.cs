@@ -13,6 +13,8 @@ public static class OrderEndpoints
     {
         app.MapPost("/orders", SubmitAsync);
         app.MapGet("/orders/{id}", GetAsync);
+        app.MapPut("/orders/{id}", UpdateAsync);
+        app.MapDelete("/orders/{id}", CancelAsync);
     }
 
     /// <summary>
@@ -57,6 +59,69 @@ public static class OrderEndpoints
         await store.GetAsync(id) is { } order
             ? WithETag(http, order, Results.Ok(OrderMapper.ToResponse(order)))
             : NotFound(id);
+
+    /// <summary>
+    /// PUT /orders/{id}: full replacement, only while Not Started, and only at the version in
+    /// If-Match. The service re-validates and re-prices the new contents.
+    /// </summary>
+    private static async Task<IResult> UpdateAsync(HttpRequest http, string id, OrderRequest? request, Menu menu, OrderStore store)
+    {
+        string? ifMatch = http.Headers.IfMatch.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(ifMatch))
+            return Results.Json(
+                new ApiError("The If-Match header is required: send the version from your last read of the order."),
+                statusCode: StatusCodes.Status428PreconditionRequired);
+        if (!long.TryParse(ifMatch.Trim().Trim('"'), out long expectedVersion))
+            return Results.BadRequest(new ApiError($"If-Match must be an order version, for example \"3\". Got {ifMatch}."));
+
+        if (request is null)
+            return Results.BadRequest(new ApiError("Send the order as a JSON body."));
+
+        var (draft, errors) = OrderMapper.ToDraft(menu, request);
+        if (draft is null)
+            return Results.UnprocessableEntity(new ApiError("The order is not valid.", errors));
+
+        var price = PriceCalculator.Calculate(menu, draft);
+        var updated = await store.TryUpdateAsync(
+            id,
+            expectedVersion,
+            OrderMapper.Serialize(draft),
+            JsonSerializer.Serialize(PriceResponse.From(price), Json.Options),
+            price.TotalCents);
+        if (updated is not null)
+            return WithETag(http, updated, Results.Ok(OrderMapper.ToResponse(updated)));
+
+        // The update lost. This read only explains why; it decides nothing.
+        var current = await store.GetAsync(id);
+        if (current is null)
+            return NotFound(id);
+        if (current.Status != OrderStatus.NotStarted)
+            return Results.Conflict(new ApiError(
+                $"The order can't be changed because it is {current.Status}.", CurrentStatus: current.Status, CurrentVersion: current.Version));
+        return Results.Conflict(new ApiError(
+            $"The order changed since you read it. It is now at version {current.Version}. Get it again and resend your change.",
+            CurrentStatus: current.Status, CurrentVersion: current.Version));
+    }
+
+    /// <summary>
+    /// DELETE /orders/{id}: cancel, only while Not Started. A confirmed cancel means the kitchen
+    /// never starts the order; a refused cancel means it already has. Cancelling an order that
+    /// is already Cancelled gives the same answer again, so a retried cancel is safe.
+    /// </summary>
+    private static async Task<IResult> CancelAsync(HttpRequest http, string id, OrderStore store)
+    {
+        if (await store.TryCancelAsync(id) is { } cancelled)
+            return WithETag(http, cancelled, Results.Ok(OrderMapper.ToResponse(cancelled)));
+
+        // The cancel lost (or the order is already cancelled). This read only explains it.
+        var current = await store.GetAsync(id);
+        if (current is null)
+            return NotFound(id);
+        if (current.Status == OrderStatus.Cancelled)
+            return WithETag(http, current, Results.Ok(OrderMapper.ToResponse(current)));
+        return Results.Conflict(new ApiError(
+            $"The order can't be cancelled because it is {current.Status}.", CurrentStatus: current.Status, CurrentVersion: current.Version));
+    }
 
     private static IResult NotFound(string id) => Results.NotFound(new ApiError($"No order with ID '{id}'."));
 

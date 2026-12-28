@@ -76,6 +76,17 @@ internal static class OrderApi
         return await response.ReadOrderAsync();
     }
 
+    public static Task<HttpResponseMessage> UpdateAsync(this HttpClient client, string id, object body, string? ifMatch)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/orders/{id}") { Content = JsonContent.Create(body) };
+        if (ifMatch is not null)
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        return client.SendAsync(request);
+    }
+
+    public static Task<HttpResponseMessage> CancelAsync(this HttpClient client, string id) =>
+        client.DeleteAsync($"/orders/{id}");
+
     public static async Task<OrderResponse> ReadOrderAsync(this HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<OrderResponse>(Json.Options))!;
 
