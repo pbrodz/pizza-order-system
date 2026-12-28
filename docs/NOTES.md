@@ -32,6 +32,9 @@ Every place the spec was ambiguous, and the decision made.
 | What the customer sees | The final total, with discount, tax and tip included, shown as a breakdown (subtotal, discount, tax, tip, total). Tip defaults to $0 and promo to none until set. |
 | Menu | Lives in the shared pricing library as data. No menu endpoint (cut list). |
 | Order description | Generated on request from the order's current state, never stored. Each line shows quantity, size and toppings (sorted alphabetically), followed by the total. |
+| Rates | Stored as integer basis points (8% = 800, 6.5% = 650), so every rate calculation is integer arithmetic. One helper, `Money.ApplyRate`, does the half-up rounding. |
+| Topping price for a future rate | If a new category rate gave a fraction of a cent, the topping price rounds half-up like every other fraction. The current menu never hits this. |
+| Order description totals | Each line shows its own line total (quantity times base plus toppings), then the order breakdown and total at the end. |
 
 ### Order shape and limits
 
@@ -50,6 +53,8 @@ Every place the spec was ambiguous, and the decision made.
 | Modes | Dollars or percent, never both and never neither. Zero is valid. |
 | Caps | Percent: 100% maximum. Dollars: $100.00 maximum, a fixed number so a tip cannot flip between valid and invalid as the order changes. |
 | Rejected with a clear message | A negative tip, a non-number, a percent above 100, dollars above $100.00, more than two decimal places in dollars, and a tip on an empty order. |
+| Percent precision | A percent tip may have up to two decimal places (12.5% is valid). Stored as basis points. |
+| Dollar input format | Digits with up to two decimal places and an optional leading `$`. Parsed by string, not through floating point. `4.500` counts as three decimal places and is rejected. |
 
 ### Promo codes
 
@@ -66,6 +71,9 @@ Every place the spec was ambiguous, and the decision made.
 | Code format | Case-insensitive, with surrounding whitespace trimmed. |
 | Server-side enforcement | The service re-validates conflicts and eligibility on every submit and update. Conflicting codes get a 422 with the same message. |
 | Expiry dates, Exclusive flag | Not built. Named in the design write-up as extension points. |
+| What a promo rule sees | The subtotal before discount and the whole order. A new condition, such as a minimum pizza count, is a new rule class plus data, with no calculator change (covered by a test). |
+| Fixed-amount discount on a small order | Never more than the subtotal, so the total cannot go negative. |
+| More than one eligible promo | Not possible with today's two codes, which conflict. If a future pair does not conflict, their discounts add up, capped at the subtotal. |
 
 ### Service and retries
 
@@ -101,6 +109,8 @@ Only real entries. Never invent one.
 | Date | Tool | What it produced | Rejected or fixed, and why |
 | --- | --- | --- | --- |
 |  |  |  |  |
+| 2026-12-28 | Claude Code (Claude Opus 5.5) | Promo eligibility and discount rules whose only input was the subtotal. | Fixed before any tests: a promo such as "3 or more pizzas" would have needed a calculator change, breaking invariant 7. Rules now receive the subtotal and the whole order. |
+| 2026-12-28 | Claude Code (Claude Opus 5.5) | Test helper with a static field named `Menu`, the same name as the `Menu` type. | Did not compile (CS0229, ambiguous reference). Renamed to `TheMenu`. |
 
 ### Verified by Paul himself
 
