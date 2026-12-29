@@ -1,11 +1,10 @@
-# Only global.json and src/ are needed to build the service image.
+# Build context for all three images. Each Dockerfile copies only the folders it needs.
 **/bin/
 **/obj/
 .git/
 .vs/
 .vscode/
 .idea/
-tests/
 docs/
 *.md
 *.db

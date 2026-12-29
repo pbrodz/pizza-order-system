@@ -1,17 +1,39 @@
-# Runs the order service in a container. The builder stays on the host:
-#   docker compose up --build
-#   dotnet run --project src/Pizza.Builder        (defaults to http://localhost:5203)
+# The order service runs in a container:
+#   docker compose up --build -d
+# The builder and tests have a profile, so `up` leaves them out; `run` starts them on demand:
+#   docker compose run --rm -it builder     (console app, talks to order-service over the compose network)
+#   docker compose run --rm tests           (dotnet test)
+# Add --build to either `run` after changing code; `run` doesn't rebuild an existing image on its own.
+# The builder on the host still works too: dotnet run --project src/Pizza.Builder (defaults to http://localhost:5203)
 services:
   order-service:
     build:
       context: .
       dockerfile: src/Pizza.OrderService/Dockerfile
     ports:
-      - "5203:8080"   # same host port as `dotnet run`, so the builder's default URL works
+      - "5203:8080"   # same host port as `dotnet run`, so the host builder's default URL works
     environment:
       Database__Path: /data/orders.db
     volumes:
       - orders-data:/data   # orders.db survives `docker compose down` and rebuilds
+
+  builder:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: src/Pizza.Builder/Dockerfile
+    environment:
+      PIZZA_SERVICE_URL: http://order-service:8080   # service name and container port, not the host port
+    depends_on:
+      - order-service
+    stdin_open: true
+    tty: true
+
+  tests:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: tests/Pizza.Tests/Dockerfile
 
 volumes:
   orders-data:
