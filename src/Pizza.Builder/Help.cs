@@ -12,10 +12,10 @@ public static class Help
         text.AppendLine("  add <qty> <size> [topping, ...]          add 2 large pepperoni, extra cheese");
         text.AppendLine("  remove <line>                            remove 1");
         text.AppendLine("  modify <line> <qty> <size> [topping, ...] modify 1 1 medium bacon");
-        text.AppendLine("  modify <line> +topping -topping ...      modify 1 +chicken -bacon");
+        text.AppendLine("  modify <line> +<topping> -<topping> ...  modify 1 +chicken -bacon");
         text.AppendLine("  tip <dollars> | tip <percent>%           tip 5.00   tip 15%");
         text.AppendLine("  promo <code> | promo remove <code>       promo ILOVEPIZZA");
-        text.AppendLine("  menu                                     show sizes, toppings and prices");
+        text.AppendLine("  menu                                     show sizes, toppings, prices and promo codes");
         text.AppendLine("  describe                                 show the order and its total");
         text.AppendLine("  submit                                   send the order to the restaurant");
         text.AppendLine("  status                                   show the submitted order's status");

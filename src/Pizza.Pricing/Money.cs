@@ -27,6 +27,12 @@ public static partial class Money
     public static string Format(long cents) =>
         cents < 0 ? "-" + Format(-cents) : $"${cents / 100}.{cents % 100:D2}";
 
+    /// <summary>Basis points as a percent with only the decimals it needs: 1000 is "10%", 650 is "6.5%".</summary>
+    public static string FormatPercent(long basisPoints) =>
+        basisPoints % 100 == 0 ? $"{basisPoints / 100}%"
+        : basisPoints % 10 == 0 ? $"{basisPoints / 100}.{basisPoints % 100 / 10}%"
+        : $"{basisPoints / 100}.{basisPoints % 100:D2}%";
+
     /// <summary>
     /// Parses "4", "4.5", "4.50" or "$4.50" into cents without going through floating point.
     /// Returns null for anything else (negative, non-number, more than two decimal places).

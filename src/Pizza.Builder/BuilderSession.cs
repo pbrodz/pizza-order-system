@@ -102,7 +102,7 @@ public sealed class BuilderSession(Menu menu, OrderServiceClient client)
         if (parts.Length < 2)
         {
             output.AppendLine("Usage: modify <line number> <quantity> <size> [topping, topping, ...]");
-            output.AppendLine("   or: modify <line number> +topping -topping ..., for example: modify 1 +chicken -bacon");
+            output.AppendLine("   or: modify <line number> +<topping> -<topping> ..., for example: modify 1 +chicken -bacon");
             return;
         }
         if (ParseLineNumber(parts[0], output) is not { } index)
@@ -190,6 +190,7 @@ public sealed class BuilderSession(Menu menu, OrderServiceClient client)
         if (parts.Length == 0)
         {
             output.AppendLine("Usage: promo <code> or promo remove <code>");
+            output.Append(MenuText.Promos(menu));
             return;
         }
 
@@ -215,6 +216,8 @@ public sealed class BuilderSession(Menu menu, OrderServiceClient client)
                 break;
             default:
                 output.AppendLine($"  ! {entry.Message}");
+                if (menu.FindPromo(args) is null)
+                    output.AppendLine("    Type menu to see the promo codes.");
                 break;
         }
     }
@@ -227,6 +230,8 @@ public sealed class BuilderSession(Menu menu, OrderServiceClient client)
         {
             foreach (string error in errors)
                 output.AppendLine($"  ! {error}");
+            if (candidate.Lines.Any(l => l.Toppings.Any(t => menu.FindTopping(t) is null)))
+                output.AppendLine("    Type menu to see the toppings.");
             return false;
         }
         _lines = candidate.Lines.Select(Canonical).ToList();

@@ -132,4 +132,16 @@ public class PromoTests
         Assert.Equal(500, price.DiscountCents);
         Assert.Equal(0, price.TotalCents);
     }
+
+    [Theory]
+    [InlineData(1000, "10%")]
+    [InlineData(650, "6.5%")]
+    [InlineData(1275, "12.75%")]
+    [InlineData(5, "0.05%")]
+    public void PercentOff_DescribesItselfWithOnlyTheDecimalsItNeeds(int basisPoints, string percent) =>
+        Assert.Equal($"{percent} off the subtotal", new PercentOff(basisPoints).Description);
+
+    [Fact]
+    public void AmountOff_DescribesItselfInDollars() =>
+        Assert.Equal("$5.00 off", new AmountOff(500).Description);
 }

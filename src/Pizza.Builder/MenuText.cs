@@ -34,6 +34,36 @@ public static class MenuText
                 .Order(StringComparer.Ordinal);
             text.AppendLine($"{(category.Name + ":").PadRight(labelWidth)}  {string.Join(", ", names)}");
         }
+
+        text.AppendLine();
+        text.Append(Promos(menu));
         return text.ToString();
     }
+
+    /// <summary>
+    /// One line per promo, built from its rules: the discount, the condition (left out when it
+    /// has none) and every code it conflicts with, whichever side declares the conflict.
+    /// </summary>
+    public static string Promos(Menu menu)
+    {
+        var promos = menu.Promos.OrderBy(p => p.Code, StringComparer.Ordinal).ToList();
+        if (promos.Count == 0)
+            return "";
+        int codeWidth = promos.Max(p => p.Code.Length);
+        var text = new StringBuilder("Promo codes:" + Environment.NewLine);
+        foreach (var promo in promos)
+        {
+            var parts = new List<string> { $"{Capitalize(promo.Discount.Description)}." };
+            if (promo.Eligibility is not AlwaysEligible)
+                parts.Add($"Needs {promo.Eligibility.Requirement}.");
+            var conflicts = promos.Where(o => o != promo && promo.ConflictsWithPromo(o)).Select(o => o.Code).ToList();
+            if (conflicts.Count > 0)
+                parts.Add($"Can't be combined with {string.Join(", ", conflicts)}.");
+            text.AppendLine($"  {promo.Code.PadRight(codeWidth)}  {string.Join(" ", parts)}");
+        }
+        return text.ToString();
+    }
+
+    private static string Capitalize(string text) =>
+        text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 }

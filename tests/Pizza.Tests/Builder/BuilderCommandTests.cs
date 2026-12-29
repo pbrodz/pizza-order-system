@@ -174,6 +174,55 @@ public class BuilderCommandTests
         Assert.Contains("Gourmet:  truffle", output);
     }
 
+    [Fact]
+    public async Task Menu_ListsPromoCodes_WithDiscountConditionAndConflicts()
+    {
+        string output = await Run("menu");
+
+        Assert.Contains("  ILOVEPIZZA  10% off the subtotal. Can't be combined with SAVE5.", output);
+        Assert.Contains("  SAVE5       $5.00 off. Needs an order over $20.00. Can't be combined with ILOVEPIZZA.", output);
+    }
+
+    [Fact]
+    public void Menu_ListsANewPromo_AndAOneSidedConflictOnBothLines()
+    {
+        // PARTY3 declares the conflict with SAVE5; SAVE5's own data doesn't mention PARTY3.
+        var extended = new Menu(
+            Menu.Default.Sizes, Menu.Default.Categories, Menu.Default.Toppings,
+            promos: [.. Menu.Default.Promos, new Promo("PARTY3", new AmountOff(300), new SubtotalOver(3000), ConflictsWith: ["SAVE5"])],
+            taxRateBasisPoints: DefaultMenu.TaxRateBasisPoints);
+
+        string output = MenuText.Promos(extended);
+
+        Assert.Contains("  PARTY3      $3.00 off. Needs an order over $30.00. Can't be combined with SAVE5.", output);
+        Assert.Contains("  SAVE5       $5.00 off. Needs an order over $20.00. Can't be combined with ILOVEPIZZA, PARTY3.", output);
+    }
+
+    [Fact]
+    public async Task UnknownToppingOrPromo_PointsToTheMenu()
+    {
+        await Run("add 1 large");
+
+        string topping = await Run("modify 1 +topping black olives");
+        Assert.Contains("! Line 1: unknown topping 'topping black olives'.", topping);
+        Assert.Contains("Type menu to see the toppings.", topping);
+
+        string promo = await Run("promo FREEPIZZA");
+        Assert.Contains("Type menu to see the promo codes.", promo);
+
+        string conflict = await Run("promo ILOVEPIZZA");
+        Assert.DoesNotContain("Type menu", conflict); // a known code gets no hint
+    }
+
+    [Fact]
+    public async Task PromoWithNoCode_ShowsUsageAndTheCodes()
+    {
+        string output = await Run("promo");
+
+        Assert.Contains("Usage: promo <code> or promo remove <code>", output);
+        Assert.Contains("ILOVEPIZZA  10% off the subtotal.", output);
+    }
+
     /// <summary>A whole menu table row: the cells in order, with only column padding between.</summary>
     private static void AssertMenuRow(string output, params string[] cells) =>
         Assert.Matches(@"(?m)^" + string.Join(@"\s+", cells.Select(System.Text.RegularExpressions.Regex.Escape)) + @"\s*$", output);

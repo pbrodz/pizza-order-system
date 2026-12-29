@@ -27,18 +27,23 @@ public sealed record PromoContext(long SubtotalCents, OrderDraft Order);
 public interface IDiscountRule
 {
     long DiscountCents(PromoContext context);
+
+    /// <summary>What the customer gets, for menus and help: "10% off the subtotal".</summary>
+    string Description { get; }
 }
 
 /// <summary>A percentage off the pre-tax subtotal, rounded half-up.</summary>
 public sealed record PercentOff(int BasisPoints) : IDiscountRule
 {
     public long DiscountCents(PromoContext context) => Money.ApplyRate(context.SubtotalCents, BasisPoints);
+    public string Description => $"{Money.FormatPercent(BasisPoints)} off the subtotal";
 }
 
 /// <summary>A fixed amount off, never more than the subtotal.</summary>
 public sealed record AmountOff(long Cents) : IDiscountRule
 {
     public long DiscountCents(PromoContext context) => Math.Min(Cents, context.SubtotalCents);
+    public string Description => $"{Money.Format(Cents)} off";
 }
 
 public interface IEligibilityRule
