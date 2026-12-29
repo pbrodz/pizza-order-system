@@ -137,6 +137,7 @@ Only real entries. Never invent one.
 | 2026-12-28 | Claude Code (Claude Opus 5.5) | Step 2 summary that split the 107 tests as 65 pricing and 42 service. | Wrong split; the total was right. Paul questioned 66 versus 65. `dotnet test --list-tests` shows 66 pricing and 41 service, and `git diff --stat` shows step 2 changed no pricing code or pricing tests. |
 | 2026-12-28 | Claude Code (Claude Opus 5.5) | Builder test expectations with hand-counted column padding, a raw-string literal with too few `$`, and a record comparison holding lists. | Tests failed or did not compile. Rows are now matched by label and amount with a regex; the others were corrected. |
 | 2026-12-28 | Claude Code (Claude Opus 5.5) | Builder `update` that always printed "Updated." on a 200. | The real-service lifecycle test showed the service answering 200 for an unchanged draft after the kitchen started (Paul's PUT-retry rule), so the builder claimed an update that did not happen. It now says "Updated" only for a fresh change. |
+| 2026-12-29 | Claude Code (Claude Opus 5.5) | `menu` command tests written as hand-built regex patterns, then a `sed` edit to allow Windows line endings. | The `sed` left the patterns broken, so both `menu` tests failed. Replaced them with an `AssertMenuRow` helper that escapes each cell and allows any line ending; fixed before the commit. |
 
 ### Verified by Paul himself
 
