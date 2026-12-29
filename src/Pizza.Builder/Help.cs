@@ -12,8 +12,10 @@ public static class Help
         text.AppendLine("  add <qty> <size> [topping, ...]          add 2 large pepperoni, extra cheese");
         text.AppendLine("  remove <line>                            remove 1");
         text.AppendLine("  modify <line> <qty> <size> [topping, ...] modify 1 1 medium bacon");
+        text.AppendLine("  modify <line> +topping -topping ...      modify 1 +chicken -bacon");
         text.AppendLine("  tip <dollars> | tip <percent>%           tip 5.00   tip 15%");
         text.AppendLine("  promo <code> | promo remove <code>       promo ILOVEPIZZA");
+        text.AppendLine("  menu                                     show sizes, toppings and prices");
         text.AppendLine("  describe                                 show the order and its total");
         text.AppendLine("  submit                                   send the order to the restaurant");
         text.AppendLine("  status                                   show the submitted order's status");
@@ -21,8 +23,7 @@ public static class Help
         text.AppendLine("  cancel                                   cancel the submitted order");
         text.AppendLine("  help, quit");
         text.AppendLine();
-        text.AppendLine("Sizes:    " + string.Join(", ", menu.Sizes.Select(s => $"{s.Name} {Money.Format(s.BasePriceCents)}")));
-        text.AppendLine("Toppings: " + string.Join(", ", menu.Toppings.Select(t => t.Name)));
+        text.Append(MenuText.Text(menu));
         return text.ToString();
     }
 }

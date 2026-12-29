@@ -47,6 +47,10 @@ public sealed class BuilderSession(Menu menu, OrderServiceClient client)
             case "status": await StatusAsync(output); break;
             case "update": await UpdateAsync(output); break;
             case "cancel": await CancelAsync(output); break;
+            case "menu":
+                output.Append(MenuText.Text(menu));
+                showBreakdown = false; // nothing changed
+                break;
             case "describe":
                 output.Append(OrderDescriber.Describe(menu, Draft));
                 showBreakdown = false; // the description already ends with the breakdown
@@ -91,20 +95,73 @@ public sealed class BuilderSession(Menu menu, OrderServiceClient client)
     }
 
     // modify <line number> <quantity> <size> [topping, topping, ...]
+    // modify <line number> +topping -topping ...
     private void Modify(string args, StringBuilder output)
     {
         string[] parts = args.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length < 2)
         {
             output.AppendLine("Usage: modify <line number> <quantity> <size> [topping, topping, ...]");
+            output.AppendLine("   or: modify <line number> +topping -topping ..., for example: modify 1 +chicken -bacon");
             return;
         }
-        if (ParseLineNumber(parts[0], output) is not { } index || ParseLine(parts[1], output) is not { } line)
+        if (ParseLineNumber(parts[0], output) is not { } index)
+            return;
+        OrderLine? line = parts[1][0] is '+' or '-'
+            ? EditToppings(index, parts[1], output)
+            : ParseLine(parts[1], output);
+        if (line is null)
             return;
         var lines = _lines.ToList();
         lines[index] = line;
         if (TryApply(Draft with { Lines = lines }, output))
             output.AppendLine($"Line {index + 1} is now: {LineText(_lines[index])}.");
+    }
+
+    /// <summary>
+    /// Applies +topping and -topping edits, in order, to a copy of one line. A word that starts
+    /// with + or - begins a new edit, so names with spaces or inner hyphens (extra cheese,
+    /// sun-dried tomatoes) need no quotes. The size, quantity and toppings are then checked
+    /// by the same rules as add.
+    /// </summary>
+    private OrderLine? EditToppings(int index, string args, StringBuilder output)
+    {
+        var edits = new List<(bool Add, string Name)>();
+        foreach (string word in args.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (word[0] is '+' or '-')
+                edits.Add((word[0] == '+', word[1..]));
+            else
+                edits[^1] = (edits[^1].Add, $"{edits[^1].Name} {word}");
+        }
+
+        var line = _lines[index];
+        var toppings = line.Toppings.ToList();
+        foreach (var (add, rawName) in edits)
+        {
+            string name = rawName.Trim().TrimEnd(',').Trim();
+            if (name.Length == 0)
+            {
+                output.AppendLine("  ! Put a topping name right after + or -, for example +chicken.");
+                return null;
+            }
+            int existing = toppings.FindIndex(t => t.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (add && existing >= 0)
+            {
+                output.AppendLine($"  ! Line {index + 1} already has {toppings[existing]}.");
+                return null;
+            }
+            if (!add && existing < 0)
+            {
+                output.AppendLine($"  ! Line {index + 1} doesn't have {name}.");
+                return null;
+            }
+            if (add)
+                toppings.Add(name);
+            else
+                toppings.RemoveAt(existing);
+        }
+        return line with { Toppings = toppings };
     }
 
     // tip <dollars> | tip <percent>%

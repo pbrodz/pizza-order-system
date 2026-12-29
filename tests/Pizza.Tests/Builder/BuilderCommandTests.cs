@@ -104,6 +104,81 @@ public class BuilderCommandTests
     }
 
     [Fact]
+    public async Task ModifyPlusMinus_AddsAndRemovesToppings_KeepingSizeAndQuantity()
+    {
+        await Run("add 2 large pepperoni, bacon");
+        string output = await Run("modify 1 +chicken -bacon +extra cheese");
+
+        Assert.Contains("Line 1 is now: 2 x Large, chicken, extra cheese, pepperoni.", output);
+        var line = Assert.Single(_session.Draft.Lines);
+        Assert.Equal(("Large", 2), (line.Size, line.Quantity));
+        Assert.Equal(["pepperoni", "chicken", "extra cheese"], line.Toppings);
+        // 2 x (12.00 + 0.96 + 1.32 + 0.96) = 30.48
+        AssertRow(output, "Subtotal", "$30.48");
+    }
+
+    [Fact]
+    public async Task ModifyPlusMinus_HandlesHyphenatedNames_CaseAndCommas()
+    {
+        await Run("add 1 small");
+        await Run("modify 1 +Sun-Dried Tomatoes, +garlic");
+        string output = await Run("modify 1 -SUN-DRIED TOMATOES");
+
+        Assert.Equal(["garlic"], _session.Draft.Lines[0].Toppings);
+        Assert.Contains("Line 1 is now: 1 x Small, garlic.", output);
+    }
+
+    [Theory]
+    [InlineData("modify 1 +pepperoni", "Line 1 already has pepperoni.")]
+    [InlineData("modify 1 -bacon", "Line 1 doesn't have bacon.")]
+    [InlineData("modify 1 +truffle", "Line 1: unknown topping 'truffle'.")]
+    [InlineData("modify 1 +", "Put a topping name right after + or -, for example +chicken.")]
+    [InlineData("modify 1 +chicken -bacon", "Line 1 doesn't have bacon.")]
+    [InlineData("modify 2 +chicken", "Line number must be between 1 and 1.")]
+    public async Task ModifyPlusMinus_Refused_LeavesTheLineUnchanged(string command, string expected)
+    {
+        await Run("add 1 medium pepperoni");
+        string output = await Run(command);
+
+        Assert.Contains($"! {expected}", output);
+        Assert.Equal(["pepperoni"], Assert.Single(_session.Draft.Lines).Toppings);
+    }
+
+    [Fact]
+    public async Task Menu_ShowsEveryToppingPricePerSize_ByCategory()
+    {
+        string output = await Run("menu");
+
+        AssertMenuRow(output, "Small", "$5.00", "$0.40", "$0.55");
+        AssertMenuRow(output, "Medium", "$7.00", "$0.56", "$0.77");
+        AssertMenuRow(output, "Large", "$12.00", "$0.96", "$1.32");
+        Assert.Contains("Basic:    black olives, extra cheese, green peppers, onions, pepperoni, sausage", output);
+        Assert.Contains("Premium:  artichoke hearts, bacon, chicken, garlic, pineapple, sun-dried tomatoes", output);
+        Assert.DoesNotContain("Total", output); // menu changes nothing, so no breakdown
+    }
+
+    [Fact]
+    public void Menu_ShowsANewSizeAndCategory_WithoutCodeChanges()
+    {
+        var extended = new Menu(
+            sizes: [.. Menu.Default.Sizes, new Size("Party", 2000)],
+            categories: [.. Menu.Default.Categories, new ToppingCategory("Gourmet", 1500)],
+            toppings: [.. Menu.Default.Toppings, new Topping("truffle", "Gourmet")],
+            promos: Menu.Default.Promos,
+            taxRateBasisPoints: DefaultMenu.TaxRateBasisPoints);
+
+        string output = MenuText.Text(extended);
+
+        Assert.Contains("Gourmet topping", output);
+        AssertMenuRow(output, "Party", "$20.00", "$1.60", "$2.20", "$3.00");
+        Assert.Contains("Gourmet:  truffle", output);
+    }
+
+    /// <summary>A whole menu table row: the cells in order, with only column padding between.</summary>
+    private static void AssertMenuRow(string output, params string[] cells) =>
+        Assert.Matches(@"(?m)^" + string.Join(@"\s+", cells.Select(System.Text.RegularExpressions.Regex.Escape)) + @"\s*$", output);
+
+    [Fact]
     public async Task RemovingTheLastLine_ResetsTheTip()
     {
         await Run("add 1 small");

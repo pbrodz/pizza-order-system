@@ -38,6 +38,7 @@ public sealed class Menu
 
     public int TaxRateBasisPoints { get; }
     public IReadOnlyCollection<Size> Sizes => _sizes.Values;
+    public IReadOnlyCollection<ToppingCategory> Categories => _categories.Values;
     public IReadOnlyCollection<Topping> Toppings => _toppings.Values;
     public IReadOnlyCollection<Promo> Promos => _promos.Values;
 
@@ -51,7 +52,11 @@ public sealed class Menu
     /// rounds half-up like every other fraction.
     /// </summary>
     public long ToppingPriceCents(Size size, Topping topping) =>
-        Money.ApplyRate(size.BasePriceCents, _categories[topping.Category].RateBasisPoints);
+        ToppingPriceCents(size, _categories[topping.Category]);
+
+    /// <summary>The price of any topping in this category on this size.</summary>
+    public long ToppingPriceCents(Size size, ToppingCategory category) =>
+        Money.ApplyRate(size.BasePriceCents, category.RateBasisPoints);
 
     public static Menu Default { get; } = DefaultMenu.Create();
 }
